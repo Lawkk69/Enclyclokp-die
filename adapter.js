@@ -16,7 +16,23 @@
     return;
   }
 
-  const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {realtime: {params: {eventsPerSecond: 10}}});
+  // Les nouvelles clés « sb_publishable_… » ne sont pas des JWT : on ne doit pas les envoyer en Authorization.
+  const KEY = CFG.SUPABASE_ANON_KEY;
+  const keyFetch = (input, init) => {
+    if (KEY.startsWith('sb_') && init && init.headers) {
+      const h = new Headers(init.headers);
+      if (h.get('Authorization') === 'Bearer ' + KEY) h.delete('Authorization');
+      init = {...init, headers: h};
+    }
+    return fetch(input, init);
+  };
+  const sb = window.supabase.createClient(CFG.SUPABASE_URL, KEY, {realtime: {params: {eventsPerSecond: 10}}, global: {fetch: keyFetch}});
+  const report = e => {
+    console.error('[Encyclokpédie] Supabase :', e);
+    let b = document.getElementById('sbErr');
+    if (!b) { b = document.createElement('div'); b.id = 'sbErr'; b.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:99999;max-width:min(520px,90vw);background:#fff3cd;color:#222;border:2px solid #e0a800;padding:8px 12px;font:12px/1.4 system-ui;border-radius:6px'; (document.body || document.documentElement).append(b); }
+    b.textContent = 'Erreur de connexion à Supabase : ' + ((e && (e.message || e.code)) || e) + ' (détails dans la console F12)';
+  };
   let session = null, isMod = false;
   const ready = (async () => {
     try {
@@ -61,11 +77,17 @@
         if (s.busy) { s.again = true; return; }
         s.busy = true;
         try {
-          const {data, error} = await sb.from('docs').select('id,data').eq('col', col);
-          if (error) throw fail(error);
-          s.last = mkSnap(col, data || []);
+          let all = [];
+          for (let from = 0; ; from += 1000) {   // la base renvoie 1000 lignes au plus par requête
+            const {data, error} = await sb.from('docs').select('id,data').eq('col', col).order('id').range(from, from + 999);
+            if (error) throw fail(error);
+            all = all.concat(data || []);
+            if (!data || data.length < 1000) break;
+          }
+          s.last = mkSnap(col, all);
+          const eb = document.getElementById('sbErr'); if (eb) eb.remove();
           [...s.fns].forEach(f => f.next(s.last));
-        } catch (e) { [...s.fns].forEach(f => f.err && f.err(e)); }
+        } catch (e) { report(e); [...s.fns].forEach(f => f.err && f.err(e)); }
         finally { s.busy = false; if (s.again) { s.again = false; s.load(); } }
       };
       sb.channel('docs-' + col).on('postgres_changes', {event: '*', schema: 'public', table: 'docs', filter: 'col=eq.' + col}, () => { clearTimeout(s.t); s.t = setTimeout(s.load, 150); }).subscribe();
