@@ -158,6 +158,28 @@ button,input,textarea{font:inherit;color:inherit}
 .btn.primary{background:var(--base);border-color:var(--base);color:#fff}
 .btn.primary:hover{filter:brightness(1.1);background:var(--base)}
 .btn.danger{color:var(--danger);border-color:var(--danger)}
+.live-pop{position:fixed;left:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:10px;max-width:min(320px,calc(100vw - 28px));padding:10px 14px;border:2px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--ink);box-shadow:0 6px 22px rgba(0,0,0,.35);cursor:pointer;text-align:left;font:inherit}
+.live-pop:hover{border-color:var(--base)}
+.live-pop b{display:block;font:400 22px/1 var(--font-display);letter-spacing:.05em;text-transform:uppercase}
+.live-pop small{display:block;margin-top:3px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.live-dot{flex:none;width:12px;height:12px;border-radius:50%;background:#ff2d2d;box-shadow:0 0 0 0 rgba(255,45,45,.7);animation:livepulse 1.6s infinite}
+@keyframes livepulse{70%{box-shadow:0 0 0 9px rgba(255,45,45,0)}100%{box-shadow:0 0 0 0 rgba(255,45,45,0)}}
+@media (prefers-reduced-motion:reduce){.live-dot{animation:none}}
+.nav-a.live-btn{font-size:21px;margin-top:-4px;padding-top:7px;padding-bottom:7px;background:none;cursor:pointer;font-family:var(--font-display);color:var(--ink)}
+.stars{display:flex;gap:4px}
+.stars button{border:0;background:none;padding:2px 3px;font-size:30px;line-height:1;cursor:pointer;color:var(--muted);opacity:.55}
+.stars button[aria-pressed="true"],.stars button.on{color:#f5b301;opacity:1}
+.rv-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
+.rv-wrap{padding:18px;display:grid;gap:14px;align-content:start}
+.rv-card{border:2px solid var(--line);border-radius:var(--r);padding:14px;background:var(--surface);display:grid;gap:8px}
+.rv-card h3{margin:0;font:400 26px/1 var(--font-display);letter-spacing:.04em;text-transform:uppercase}
+.rv-bars{display:grid;gap:5px}
+.rv-bar{display:grid;grid-template-columns:110px 1fr 46px;align-items:center;gap:8px;font-size:13px}
+.rv-bar i{display:block;height:10px;background:var(--surface2);border:1px solid var(--line);position:relative}
+.rv-bar i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:var(--base)}
+.rv-bar.low i::after{background:#e5484d}
+.rv-bar.low b{color:var(--danger)}
+.rv-com{margin:0;padding:8px 10px;border-left:3px solid var(--line);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .btn.small{min-height:34px;padding:4px 10px;font-size:13px}
 .btn[disabled]{opacity:.55;cursor:not-allowed}
 
@@ -584,6 +606,7 @@ button.crumb:hover{text-decoration:underline}
       <button class="rail-btn" id="railPnj" type="button" aria-current="false"><span>PNJ</span></button>
       <button class="rail-btn" id="railMedia" type="button" aria-current="false"><span>Vidéos & Sons</span></button>
       <button class="rail-btn" id="railR20" type="button" aria-current="false"><span>Roll20</span></button>
+      <button class="rail-btn" id="railReviews" type="button" aria-current="false"><span>Avis</span></button>
       <button class="rail-btn" id="railImages" type="button" aria-current="false"><span>Images</span></button>
       <button class="rail-btn end" id="railClose" type="button"><span>Quitter</span></button>
     </nav>
@@ -829,7 +852,7 @@ const S = {
   section: 'campagnes', entries: [], fiches: [], folders: [], secrets: {}, sel: {}, open: null, cf: {}, nodes: [], at: null,
   db: null, assets: null, user: null, ready: false, isMod: false, asPlayer: false, name: '',
   seeded: false, loaded: {entries: false, fiches: false}, unlocked: new Set(),
-  live: false, slow: false, busy: new Set()
+  live: false, slow: false, busy: new Set(), sess: null, reviews: []
 };
 const effMod = () => S.isMod && !S.asPlayer && !!S.db;
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.title || a.label || '').localeCompare(String(b.title || b.label || ''), 'fr');
@@ -867,6 +890,7 @@ function start() {
     S.loaded.entries = true; fresh(snap); render(true);
   }, fail);
   db.doc('meta/init').onSnapshot(s => { S.seeded = s.exists; render(true); }, fail);
+  db.doc('meta/live').onSnapshot(s => { S.sess = s.exists ? s.data() : null; sessionChanged(); }, () => {});
   db.collection('folders').onSnapshot(snap => {
     S.folders = snap.docs.map(d => ({id: d.id, ...d.data()})).sort(byOrder);
     render(true);
@@ -892,11 +916,114 @@ function start() {
       const same = strip(m) === strip(S.secrets);
       S.secrets = m; if (!same) render(true);
     }, fail);
+    db.collection('reviews').onSnapshot(snap => {
+      S.reviews = snap.docs.map(d => ({id: d.id, ...d.data()}));
+      if (S.at && S.at.tab === 'reviews') refreshAtelier();
+    }, () => {});
     db.collection('atelier').onSnapshot(snap => {
       S.nodes = snap.docs.map(d => ({id: d.id, ...d.data()}));
       if (S.at) refreshAtelier();
     }, fail);
   }
+}
+
+/* ---------- Séance Live ---------- */
+const REV_CATS = [['g', 'Avis global'], ['theme', 'Thème abordé'], ['lore', 'Lore'], ['actions', 'Actions'], ['luck', 'Chance']];
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+function renderLivePop() {
+  let pop = $('#livePop');
+  const on = !!(S.sess && S.sess.active);
+  if (!on) { if (pop) pop.remove(); return; }
+  const e = findEntry(S.sess.entry), title = (e && e.title) || S.sess.entryTitle || '';
+  const sub = [S.sess.name, title].filter(Boolean).join(' · ');
+  if (!pop) { pop = h('button', {class: 'live-pop', id: 'livePop', type: 'button'}); document.body.append(pop); }
+  pop.onclick = () => {
+    const ent = findEntry(S.sess.entry); if (!ent) { toast('Campagne introuvable.'); return; }
+    document.querySelectorAll('dialog[open]').forEach(d => { if (d.id !== 'dlgLive') d.close(); });
+    openCamp(ent.id);
+  };
+  pop.replaceChildren(h('span', {class: 'live-dot', 'aria-hidden': 'true'}), h('span', null, h('b', null, 'Séance en cours'), h('small', null, sub || 'Appuie pour rejoindre le dossier')));
+}
+function sessionChanged() {
+  const s = S.sess;
+  renderLivePop(); renderNav();
+  if (effMod() || S.isMod) return;
+  if (s && s.active) { lsSet('ek-live-seen', s.sid); return; }
+  if (s && s.sid && lsGet('ek-live-seen') === s.sid && !lsGet('ek-live-done-' + s.sid) && (!s.endedAt || Date.now() - s.endedAt < 36e5 * 24)) openReview(s);
+}
+function openLiveDialog() {
+  if (!effMod()) return;
+  let dlg = $('#dlgLive'); if (dlg) dlg.remove();
+  dlg = h('dialog', {id: 'dlgLive'});
+  const on = !!(S.sess && S.sess.active), err = h('p', {class: 'help', style: 'color:var(--danger)'}), form = h('form', {class: 'dlg'});
+  const close = h('button', {class: 'btn', type: 'button', onclick: () => dlg.close()}, 'Annuler');
+  if (on) {
+    const e = findEntry(S.sess.entry);
+    const end = h('button', {class: 'btn primary', type: 'button'}, 'Terminer la séance');
+    let armed = false;
+    end.onclick = async () => {
+      if (!armed) { armed = true; end.textContent = 'Confirmer : les joueurs recevront le formulaire d\'avis'; return; }
+      end.disabled = true;
+      try { await S.db.doc('meta/live').set({...S.sess, active: false, endedAt: Date.now()}); dlg.close(); toast('Séance terminée. Les joueurs peuvent laisser leur avis.'); }
+      catch (x) { end.disabled = false; err.textContent = errMsg(x); }
+    };
+    form.append(h('h2', null, 'Séance en cours'), h('p', null, h('b', null, S.sess.name || 'Séance'), ' · ', (e && e.title) || S.sess.entryTitle || ''), h('p', {class: 'help'}, 'Les joueurs voient la pastille rouge en bas à gauche. Terminer la séance leur propose de laisser un avis.'), err, h('div', {class: 'dlg-actions'}, end, close));
+  } else {
+    const list = allEntries().filter(e => CAMP_SECS.includes(e.section) && !e.seed);
+    const sel = h('select', {id: 'lvCamp'}, list.map(e => h('option', {value: e.id}, (e.section === 'one-shot' ? 'One-shot · ' : 'Campagne · ') + e.title)));
+    const nm = h('input', {type: 'text', id: 'lvName', maxlength: '80', value: 'Séance du ' + new Date().toLocaleDateString('fr-FR')});
+    const go = h('button', {class: 'btn primary', type: 'submit'}, 'Lancer la séance');
+    form.append(h('h2', null, 'Séance Live'),
+      list.length ? h('div', null, h('label', {class: 'lbl', for: 'lvCamp'}, 'Campagne ou one-shot'), sel) : h('p', {class: 'help'}, "Enregistre d'abord une campagne pour pouvoir lancer une séance."),
+      h('div', null, h('label', {class: 'lbl', for: 'lvName'}, 'Nom de la séance'), nm), err, h('div', {class: 'dlg-actions'}, list.length ? go : null, close));
+    form.onsubmit = async ev => {
+      ev.preventDefault(); if (!sel.value) return;
+      go.disabled = true;
+      const e = findEntry(sel.value);
+      try { await S.db.doc('meta/live').set({active: true, sid: uid(), entry: sel.value, entryTitle: e ? e.title : '', name: nm.value.trim() || 'Séance', startedAt: Date.now()}); dlg.close(); toast('Séance lancée.'); }
+      catch (x) { go.disabled = false; err.textContent = errMsg(x); }
+    };
+  }
+  dlg.append(form); document.body.append(dlg); dlg.addEventListener('close', () => dlg.remove()); dlg.showModal();
+}
+function openReview(sess) {
+  if ($('#dlgReview')) return;
+  const dlg = h('dialog', {id: 'dlgReview'}), form = h('form', {class: 'dlg'}), vals = {}, err = h('p', {class: 'help', style: 'color:var(--danger)'});
+  const send = h('button', {class: 'btn primary', type: 'submit', disabled: true}, 'Envoyer mon avis');
+  const rows = REV_CATS.map(([k, label]) => {
+    const btns = [1, 2, 3, 4, 5].map(n => h('button', {type: 'button', 'aria-label': label + ' : ' + n + ' sur 5', 'aria-pressed': 'false', onclick: () => {
+      vals[k] = n; btns.forEach((b, i) => { b.setAttribute('aria-pressed', String(i + 1 === n)); b.classList.toggle('on', i < n); }); send.disabled = !vals.g;
+    }}, '★'));
+    return h('div', {class: 'rv-row'}, h('span', {class: 'lbl', style: 'margin:0'}, label), h('div', {class: 'stars', role: 'group', 'aria-label': label}, btns));
+  });
+  const com = h('textarea', {rows: '3', maxlength: '600', placeholder: "Ce qui t'a plu, ce qui t'a moins plu… (facultatif)"});
+  const skip = h('button', {class: 'btn', type: 'button', onclick: () => { lsSet('ek-live-done-' + sess.sid, 'skip'); dlg.close(); }}, 'Passer');
+  form.append(h('h2', null, 'Ton avis sur la séance'), h('p', {class: 'help'}, [sess.name, sess.entryTitle].filter(Boolean).join(' · ')), ...rows, h('div', null, h('label', {class: 'lbl'}, 'Commentaire'), com), err, h('div', {class: 'dlg-actions'}, send, skip));
+  form.onsubmit = async ev => {
+    ev.preventDefault(); if (!vals.g) return;
+    send.disabled = true;
+    try {
+      await S.db.doc('reviews/' + uid()).set({entry: sess.entry, sid: sess.sid, sname: sess.name || '', entryTitle: sess.entryTitle || '', g: vals.g, theme: vals.theme || 0, lore: vals.lore || 0, actions: vals.actions || 0, luck: vals.luck || 0, comment: com.value.trim(), at: Date.now()});
+      lsSet('ek-live-done-' + sess.sid, 'sent'); dlg.close(); toast('Merci pour ton avis !');
+    } catch (x) { send.disabled = false; err.textContent = errMsg(x); }
+  };
+  dlg.append(form); document.body.append(dlg); dlg.addEventListener('close', () => dlg.remove()); dlg.showModal();
+}
+function buildReviews(v) {
+  const a = S.at, all = S.reviews.filter(r => r.entry === a.camp).sort((x, y) => (y.at || 0) - (x.at || 0));
+  const avg = (list, k) => { const xs = list.map(r => r[k]).filter(n => n > 0); return xs.length ? xs.reduce((t, n) => t + n, 0) / xs.length : 0; };
+  const bars = list => h('div', {class: 'rv-bars'}, REV_CATS.map(([k, label]) => { const m = avg(list, k); return h('div', {class: 'rv-bar' + (m && m < 3 ? ' low' : '')}, h('span', null, label), h('i', {style: '--w:' + (m / 5 * 100) + '%'}), h('b', null, m ? m.toFixed(1) + '/5' : '–')); }));
+  if (!all.length) { v.replaceChildren(h('div', {class: 'rv-wrap'}, h('p', {class: 'muted'}, "Aucun avis pour le moment. Ils arrivent ici quand les joueurs répondent après une séance (bouton « Séance Live » du menu)."))); return; }
+  const by = new Map(); all.forEach(r => { const k = r.sid || r.id; if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
+  const weak = REV_CATS.map(([k, l]) => [l, avg(all, k)]).filter(x => x[1]).sort((x, y) => x[1] - y[1])[0];
+  const cards = [...by.values()].map(list => {
+    const del = h('button', {class: 'btn small', type: 'button'}, 'Supprimer cette séance');
+    armDelete(del, async () => { try { await Promise.all(list.map(r => S.db.doc('reviews/' + r.id).delete())); } catch (x) { toast(errMsg(x)); } });
+    const coms = list.filter(r => r.comment);
+    return h('div', {class: 'rv-card'}, h('h3', null, list[0].sname || 'Séance'), h('span', {class: 'muted'}, new Date(list[0].at || 0).toLocaleDateString('fr-FR') + ' · ' + list.length + ' avis'), bars(list), ...coms.map(r => h('p', {class: 'rv-com'}, r.comment)), h('div', null, del));
+  });
+  v.replaceChildren(h('div', {class: 'rv-wrap'}, h('div', {class: 'rv-card'}, h('h3', null, 'Toutes les séances'), h('span', {class: 'muted'}, all.length + ' avis' + ' · ' + pl(by.size, 'séance')), bars(all), weak && weak[1] < 3.5 ? h('p', {class: 'help'}, 'À travailler en priorité : ' + weak[0] + ' (' + weak[1].toFixed(1) + '/5).') : null), ...cards));
 }
 
 async function guard(id, fn) {
@@ -933,7 +1060,11 @@ function renderNav() {
   const nav = $('#nav'); nav.replaceChildren();
   const link = (id, label, cls) => h('a', {class: 'nav-a' + (cls ? ' ' + cls : ''), href: '#' + id, 'aria-current': S.section === id ? 'page' : null}, icon(ICONS[id]), label);
   SECTIONS.forEach(s => nav.append(link(s.id, s.label)));
-  if (effMod()) nav.append(link('atelier', 'Atelier'));
+  if (effMod()) {
+    nav.append(link('atelier', 'Atelier'));
+    const on = !!(S.sess && S.sess.active);
+    nav.append(h('button', {class: 'nav-a live-btn', type: 'button', onclick: openLiveDialog}, h('span', {class: 'live-dot', style: on ? '' : 'background:var(--muted);animation:none'}), on ? 'Séance Live · en cours' : 'Séance Live'));
+  }
   nav.append(link('parametres', 'Paramètres', 'settings'));
   const r = roleInfo(), who = $('#who'); who.replaceChildren();
   who.append(h('span', null, r.t), S.name ? h('b', null, S.name) : null);
@@ -1924,15 +2055,16 @@ function renderAtelier() {
   $('#railPnj').setAttribute('aria-current', String(a.tab === 'pnj'));
   $('#railMedia').setAttribute('aria-current', String(a.tab === 'media'));
   $('#railR20').setAttribute('aria-current', String(a.tab === 'r20'));
+  $('#railReviews').setAttribute('aria-current', String(a.tab === 'reviews'));
   $('#atTitle').textContent = e.title;
   renderProgress();
-  if (a.tab === 'plan') buildPlan($('#atView')); else if (a.tab === 'images' || a.tab === 'media') buildImages($('#atView')); else if (a.tab === 'pnj') renderPnj(); else if (a.tab === 'r20') renderR20(); else buildIdeas($('#atView'));
+  if (a.tab === 'plan') buildPlan($('#atView')); else if (a.tab === 'images' || a.tab === 'media') buildImages($('#atView')); else if (a.tab === 'pnj') renderPnj(); else if (a.tab === 'r20') renderR20(); else if (a.tab === 'reviews') buildReviews($('#atView')); else buildIdeas($('#atView'));
   if (!dlg.open) dlg.showModal();
 }
 function refreshAtelier() {
   const a = S.at; if (!a || !$('#dlgAtelier').open) return;
   renderProgress();
-  if (a.tab === 'plan') { renderTree(); syncEditor(); } else if (a.tab === 'images' || a.tab === 'media') renderGallery(); else if (a.tab === 'pnj') { if (!document.activeElement || !document.activeElement.closest('#pnj')) renderPnj(); } else if (a.tab === 'r20') { if (!document.activeElement || !document.activeElement.closest('#r20')) renderR20(); } else renderIdeaGrid();
+  if (a.tab === 'plan') { renderTree(); syncEditor(); } else if (a.tab === 'images' || a.tab === 'media') renderGallery(); else if (a.tab === 'reviews') buildReviews($('#atView')); else if (a.tab === 'pnj') { if (!document.activeElement || !document.activeElement.closest('#pnj')) renderPnj(); } else if (a.tab === 'r20') { if (!document.activeElement || !document.activeElement.closest('#r20')) renderR20(); } else renderIdeaGrid();
 }
 function renderProgress() {
   const el = $('#atProg'); if (!el || !S.at) return;
@@ -3113,6 +3245,7 @@ $('#railImages').prepend(icon(SVGP.image, 30));
 $('#railPnj').prepend(icon(ICONS.groupes, 30));
 $('#railMedia').prepend(icon(SVGP.film, 30));
 $('#railR20').prepend(icon(SVGP.grid, 30));
+$('#railReviews').prepend(icon(ICONS.groupes, 30));
 $('#railClose').prepend(icon(ICONS.close, 30));
 $('#railPlan').onclick = () => switchTab('plan');
 $('#railIdeas').onclick = () => switchTab('ideas');
@@ -3120,6 +3253,7 @@ $('#railImages').onclick = () => switchTab('images');
 $('#railPnj').onclick = () => switchTab('pnj');
 $('#railMedia').onclick = () => switchTab('media');
 $('#railR20').onclick = () => switchTab('r20');
+$('#railReviews').onclick = () => switchTab('reviews');
 $('#railClose').onclick = () => closeAtelier();
 attachSuggest($('#fiText'), $('#fiSugg'));
 $('#dlgCamp').addEventListener('close', () => { S.open = null; });

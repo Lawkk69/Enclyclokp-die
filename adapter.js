@@ -112,7 +112,9 @@
         },
         async set(d) {
           mark(col, id);
-          const {error} = await sb.from('docs').upsert({col, id, data: clean(d), updated_at: new Date().toISOString()});
+          // les avis des joueurs (anonymes) sont de simples ajouts : pas d'écrasement possible
+          const row = {col, id, data: clean(d), updated_at: new Date().toISOString()};
+          const {error} = col === 'reviews' ? await sb.from('docs').insert(row) : await sb.from('docs').upsert(row);
           if (error) throw fail(error);
           touch(col);
         },
