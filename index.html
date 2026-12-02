@@ -3052,6 +3052,11 @@ const R20_FR = {power: 'Pouvoir', strength: 'Force', dexterity: 'Dextérité', c
 const R20_DG = {success: 'Réussite', hard: 'Réussite difficile', extreme: 'Réussite extrême', critical: 'Réussite critique', failure: 'Échec', fumble: 'Maladresse'};
 const r20Skill = s => { const k = (s || '').trim().toLowerCase(); return R20_FR[k] || (k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Sans nom'); };
 const r20Docs = () => S.nodes.filter(n => n.camp === S.at.camp && n.kind === 'r20').sort((x, y) => (x.t ?? 0) - (y.t ?? 0));
+// règle : nombre de gauche <= nombre de droite = réussite (bannière Échec = toujours échec) ; sans les deux nombres, le jet n'est pas compté
+function r20Fix(d) {
+  if (Number.isFinite(d.v) && Number.isFinite(d.th)) { d.ok = d.v <= d.th ? 1 : 0; if (d.ok && (d.dg === 'failure' || d.dg === 'fumble')) d.dg = 'success'; if (!d.ok && !/^(failure|fumble)$/.test(d.dg || '')) d.dg = 'failure'; }
+  return d;
+}
 function r20Parse(html, camp) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const chat = doc.querySelector('#textchat') || doc;
@@ -3074,8 +3079,9 @@ function r20Parse(html, camp) {
       const sp = res ? res.querySelector('[data-i18n]') : null, dg = sp ? sp.getAttribute('data-i18n') : '';
       const nums = [...box.querySelectorAll('.sheet-coc-roll__roll')].map(x => parseInt(x.textContent, 10));
       d.ch = g('h2'); d.sk = g('h1'); const h3 = box.querySelector('h3 [data-i18n]'); d.df = h3 ? h3.getAttribute('data-i18n') : '';
-      d.ok = res && res.classList.contains('sheet-coc-roll__success') ? 1 : 0; d.dg = dg || (d.ok ? 'success' : 'failure');
       if (Number.isFinite(nums[0])) d.v = nums[0]; if (Number.isFinite(nums[1])) d.th = nums[1];
+      d.ok = res && res.classList.contains('sheet-coc-roll__success') ? 1 : 0; d.dg = dg || (d.ok ? 'success' : 'failure');
+      r20Fix(d);
     } else if (m.classList.contains('rollresult')) {
       const f = m.querySelector('.formula'), r = m.querySelector('.rolled');
       d.f = ((f ? f.textContent : '').replace(/^\s*rolling\s*/i, '').trim()).slice(0, 60); if (r && Number.isFinite(parseInt(r.textContent, 10))) d.v = parseInt(r.textContent, 10);
@@ -3108,7 +3114,7 @@ function renderR20() {
   const a = S.at, v = $('#atView'); if (!a || a.tab !== 'r20' || a.r20busy) return;
   const y0 = $('#r20') ? $('#r20').scrollTop : 0;
   const f = a.r20 = a.r20 || {pl: '', sk: '', q: '', ty: '', sort: 'jets', n: 100};
-  const all = r20Docs(), rolls = all.filter(d => d.sk), plain = all.filter(d => d.f);
+  const all = r20Docs(), rolls = all.filter(d => d.sk && Number.isFinite(d.v) && Number.isFinite(d.th)).map(r20Fix), plain = all.filter(d => d.f);
   const players = [...new Set(all.map(d => d.by).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr'));
   const skills = [...new Set(rolls.map(d => r20Skill(d.sk)))].sort((x, y) => x.localeCompare(y, 'fr'));
   const pick = (val, opts, on) => { const s = h('select', null, opts.map(([k, l]) => h('option', {value: k, selected: k === val ? true : null}, l))); s.onchange = () => { on(s.value); renderR20(); }; return s; };
