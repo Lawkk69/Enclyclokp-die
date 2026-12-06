@@ -84,7 +84,9 @@
             all = all.concat(data || []);
             if (!data || data.length < 1000) break;
           }
-          s.last = mkSnap(col, all);
+          const sig = JSON.stringify(all);
+          if (s.sig === sig && s.last) return;   // rien de neuf : on ne redessine pas la page (sinon les tableaux remontent en haut)
+          s.sig = sig; s.last = mkSnap(col, all);
           const eb = document.getElementById('sbErr'); if (eb) eb.remove();
           [...s.fns].forEach(f => f.next(s.last));
         } catch (e) { report(e); [...s.fns].forEach(f => f.err && f.err(e)); }

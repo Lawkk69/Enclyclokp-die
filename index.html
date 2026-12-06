@@ -160,9 +160,8 @@ button,input,textarea{font:inherit;color:inherit}
 .btn.danger{color:var(--danger);border-color:var(--danger)}
 .globe-wrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;align-items:start}
 .globe-wrap.solo{grid-template-columns:minmax(0,1fr)}
-.globe-wrap.solo .globe-box{max-width:min(100%,80vh);margin-inline:auto}
 @media(max-width:860px){.globe-wrap{grid-template-columns:minmax(0,1fr)}}
-.globe-box{position:relative;width:100%;aspect-ratio:1/1;max-height:80vh;border:2px solid var(--line);border-radius:var(--r);background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--base) 20%,var(--bg)),var(--bg) 72%);overflow:hidden;touch-action:none}
+.globe-box{position:relative;width:100%;height:calc(100vh - 210px);height:calc(100svh - 210px);min-height:420px;border:2px solid var(--line);border-radius:var(--r);background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--base) 20%,var(--bg)),var(--bg) 72%);overflow:hidden;touch-action:none}
 .globe-cv{position:absolute;inset:0;width:100%;height:100%;cursor:grab;display:block}
 .globe-cv.pl{cursor:crosshair}
 .globe-tip{position:absolute;pointer-events:none;z-index:2;padding:4px 8px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font:600 13px var(--font-body);border-radius:var(--r);white-space:nowrap}
@@ -1214,9 +1213,14 @@ function renderOverlay(reset) {
   top.replaceChildren(
     h('nav', {class: 'crumbs', 'aria-label': "Fil d'Ariane"}, crumbs),
     h('button', {class: 'btn small', type: 'button', onclick: closeCamp}, icon(ICONS.close, 18), 'Fermer'));
+  const tws = reset ? [] : [...body.querySelectorAll('.tbl-wrap')].map(x => x.scrollTop), tfs = reset ? [] : [...body.querySelectorAll('.tfilter')].map(x => x.value);
   body.replaceChildren(fold ? folderView(e, fold, mod) : rootView(e, mod));
   if (!dlg.open) dlg.showModal();
-  if (reset) { body.scrollTop = 0; body.focus({preventScroll: true}); } else body.scrollTop = y;
+  if (reset) { body.scrollTop = 0; body.focus({preventScroll: true}); } else {
+    body.scrollTop = y;
+    body.querySelectorAll('.tfilter').forEach((x, i) => { if (tfs[i]) { x.value = tfs[i]; x.dispatchEvent(new Event('input')); } });
+    body.querySelectorAll('.tbl-wrap').forEach((x, i) => { if (tws[i]) x.scrollTop = tws[i]; });
+  }
 }
 
 function logoBlock(e) {
