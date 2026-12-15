@@ -196,7 +196,9 @@
     btn.type = 'button'; btn.style.cssText = css;
     btn.textContent = session ? 'Déconnexion (' + session.user.email + ')' : 'Modérateur';
     btn.onmouseenter = () => { btn.style.opacity = '1'; }; btn.onmouseleave = () => { btn.style.opacity = '.55'; };
-    document.body.append(btn);
+    // le site refait prévoit une place dans le menu ; sinon, petit bouton en bas à droite comme avant
+    const slot = document.getElementById('authSlot');
+    if (slot) { btn.style.cssText = ''; btn.onmouseenter = btn.onmouseleave = null; btn.textContent = session ? 'Déconnexion (' + session.user.email + ')' : 'Connexion modérateur'; slot.append(btn); } else document.body.append(btn);
     if (session) { btn.onclick = async () => { await sb.auth.signOut(); location.reload(); }; return; }
     const dlg = document.createElement('dialog');
     dlg.style.cssText = 'border:2px solid var(--line,#8a6fd6);border-radius:8px;padding:18px;background:var(--surface,#fff);color:var(--ink,#222);font:14px system-ui;width:min(340px,90vw)';
